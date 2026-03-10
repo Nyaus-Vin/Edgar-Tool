@@ -1,0 +1,1541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EDGAR Financial Explorer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ============================================================
+   EDGAR FINANCIAL EXPLORER — Terminal/Utilitarian Aesthetic
+   Monospace data, crisp grid lines, amber-on-dark
+   ============================================================ */
+
+:root {
+  --bg:       #0d0f0e;
+  --surface:  #131614;
+  --border:   #1e2420;
+  --border2:  #2a312c;
+  --amber:    #e8a23a;
+  --amber-dim:#9b6b25;
+  --green:    #4caf7d;
+  --green-dim:#2a5c40;
+  --red:      #e05252;
+  --red-dim:  #5c2a2a;
+  --text:     #d4d9d5;
+  --text-dim: #6b7a6e;
+  --text-faint:#3a4a3d;
+  --mono: 'IBM Plex Mono', monospace;
+  --sans: 'IBM Plex Sans', sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { font-size: 13px; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ---- SCANLINE TEXTURE ---- */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.07) 2px,
+    rgba(0,0,0,0.07) 4px
+  );
+  pointer-events: none;
+  z-index: 9999;
+}
+
+/* ---- HEADER ---- */
+#header {
+  border-bottom: 1px solid var(--border2);
+  padding: 16px 24px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  position: sticky;
+  top: 0;
+  background: var(--bg);
+  z-index: 100;
+}
+
+#logo {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: var(--amber);
+  font-weight: 600;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#logo span { color: var(--text-dim); font-weight: 300; }
+
+#search-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  max-width: 780px;
+}
+
+.input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.input-label {
+  position: absolute;
+  left: 10px;
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 0.1em;
+  pointer-events: none;
+  z-index: 1;
+}
+
+input[type="text"], input[type="number"], select {
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.15s;
+}
+input[type="text"]:focus, input[type="number"]:focus, select:focus {
+  border-color: var(--amber);
+}
+
+#ticker-input {
+  padding: 8px 10px 8px 52px;
+  width: 130px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+#year-from, #year-to {
+  padding: 8px 10px 8px 42px;
+  width: 100px;
+}
+
+#period-toggle {
+  display: flex;
+  border: 1px solid var(--border2);
+  overflow: hidden;
+}
+.period-btn {
+  background: var(--surface);
+  color: var(--text-dim);
+  border: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  padding: 8px 14px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.period-btn.active {
+  background: var(--amber);
+  color: var(--bg);
+  font-weight: 600;
+}
+.period-btn:not(.active):hover {
+  color: var(--amber);
+}
+
+#search-btn {
+  background: var(--amber);
+  color: var(--bg);
+  border: none;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 8px 20px;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: opacity 0.15s;
+}
+#search-btn:hover { opacity: 0.85; }
+#search-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* ---- TICKER SUGGESTIONS ---- */
+#suggestions {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 280px;
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  z-index: 200;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.suggestion-item {
+  padding: 8px 12px;
+  cursor: pointer;
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  transition: background 0.1s;
+}
+.suggestion-item:hover { background: var(--border); }
+.sug-ticker { color: var(--amber); font-weight: 600; font-size: 12px; min-width: 60px; }
+.sug-name { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- STATUS BAR ---- */
+#status-bar {
+  padding: 6px 24px;
+  font-size: 11px;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--border);
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+#status-bar .status-ok { color: var(--green); }
+#status-bar .status-err { color: var(--red); }
+#status-bar .status-loading { color: var(--amber); }
+
+/* ---- COMPANY HEADER ---- */
+#company-banner {
+  padding: 20px 24px 12px;
+  border-bottom: 1px solid var(--border);
+  display: none;
+}
+#company-title {
+  font-family: var(--sans);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+#company-meta {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 4px;
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+#company-meta span { display: flex; gap: 6px; align-items: center; }
+#company-meta strong { color: var(--amber); }
+
+/* ---- TABS ---- */
+#tabs-bar {
+  display: none;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  gap: 0;
+}
+.tab-btn {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  padding: 12px 16px;
+  cursor: pointer;
+  text-transform: uppercase;
+  margin-bottom: -1px;
+  transition: all 0.15s;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active {
+  color: var(--amber);
+  border-bottom-color: var(--amber);
+}
+
+/* ---- MAIN CONTENT ---- */
+#main-content { padding: 0 24px 60px; }
+
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+
+/* ---- FINANCIAL TABLE SECTION ---- */
+.fin-section {
+  margin-top: 24px;
+}
+
+.section-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  cursor: pointer;
+  border-bottom: 1px solid var(--border2);
+  user-select: none;
+}
+.section-header:hover .section-title { color: var(--amber); }
+.section-toggle {
+  color: var(--amber);
+  font-size: 10px;
+  width: 14px;
+  transition: transform 0.2s;
+}
+.section-toggle.collapsed { transform: rotate(-90deg); }
+.section-title {
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--text);
+  font-weight: 600;
+  transition: color 0.15s;
+}
+.section-subtitle {
+  font-size: 10px;
+  color: var(--text-dim);
+  margin-left: auto;
+}
+
+/* ---- TABLE ---- */
+.fin-table-wrap {
+  overflow-x: auto;
+  margin-top: 0;
+}
+.fin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.fin-table th {
+  background: var(--surface);
+  color: var(--text-dim);
+  font-weight: 500;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 6px 12px;
+  text-align: right;
+  border-bottom: 1px solid var(--border2);
+  position: sticky;
+  top: 45px;
+  z-index: 5;
+}
+.fin-table th:first-child { text-align: left; min-width: 240px; }
+.fin-table th:nth-child(2) { text-align: left; min-width: 180px; color: var(--text-faint); font-size: 9px; }
+
+.fin-table td {
+  padding: 5px 12px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.fin-table td:first-child { text-align: left; }
+.fin-table td:nth-child(2) {
+  font-size: 10px;
+  color: var(--text-faint);
+  text-align: left;
+  font-weight: 300;
+}
+
+/* Row types */
+.row-total td {
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255,255,255,0.02);
+  border-top: 1px solid var(--border2);
+}
+.row-total td:first-child { color: var(--amber); }
+
+.row-sub td:first-child {
+  padding-left: 28px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.row-spacer { height: 6px; }
+.row-spacer td { border: none; background: transparent; }
+
+.row-remainder td:first-child {
+  padding-left: 28px;
+  color: var(--red);
+  font-size: 11px;
+  font-style: italic;
+}
+.row-remainder td { color: var(--red); opacity: 0.8; }
+
+/* Values */
+.val-pos { color: var(--text); }
+.val-neg { color: var(--red); }
+.val-na  { color: var(--text-faint); }
+
+/* Sparkbar in cells */
+.cell-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bar-track {
+  display: inline-block;
+  height: 3px;
+  background: var(--border2);
+  vertical-align: middle;
+  position: relative;
+  overflow: hidden;
+  width: 40px;
+}
+.bar-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  background: var(--amber);
+}
+.bar-fill.neg { background: var(--red); right: 0; left: auto; }
+
+/* ---- RAW XBRL TAB ---- */
+#raw-controls {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 16px 0 8px;
+  flex-wrap: wrap;
+}
+#raw-search {
+  padding: 7px 10px;
+  width: 300px;
+  font-size: 12px;
+}
+#raw-filter {
+  padding: 7px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+#raw-count {
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-left: auto;
+}
+
+#raw-table-wrap {
+  overflow-x: auto;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+#raw-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+#raw-table th {
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border2);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  cursor: pointer;
+}
+#raw-table th:hover { color: var(--amber); }
+#raw-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+#raw-table tr:hover td { background: rgba(255,255,255,0.02); }
+.raw-concept { color: var(--amber); font-size: 10px; }
+.raw-label { color: var(--text); }
+.raw-vals {
+  color: var(--text-dim);
+  font-size: 10px;
+  max-width: 400px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.raw-unit { color: var(--text-faint); font-size: 10px; }
+.raw-count-badge {
+  background: var(--border2);
+  color: var(--text-dim);
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 2px;
+}
+
+/* ---- AI ANALYSIS TAB ---- */
+#analysis-pane {
+  max-width: 760px;
+  padding: 24px 0;
+}
+#analysis-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: 1px solid var(--amber-dim);
+  color: var(--amber);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  padding: 10px 20px;
+  cursor: pointer;
+  text-transform: uppercase;
+  transition: all 0.15s;
+  margin-bottom: 24px;
+}
+#analysis-trigger:hover { background: rgba(232,162,58,0.08); }
+#analysis-trigger:disabled { opacity: 0.4; cursor: not-allowed; }
+#analysis-trigger .spin { display: none; }
+#analysis-trigger.loading .spin { display: inline; animation: spin 1s linear infinite; }
+#analysis-trigger.loading .idle { display: none; }
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+#analysis-output {
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text);
+}
+#analysis-output h2, #analysis-output h3 {
+  font-family: var(--mono);
+  color: var(--amber);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin: 20px 0 8px;
+}
+#analysis-output p { margin-bottom: 12px; }
+#analysis-output strong { color: var(--text); font-weight: 600; }
+#analysis-output em { color: var(--text-dim); }
+
+/* ---- LOADING OVERLAY ---- */
+#loading-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(13,15,14,0.85);
+  z-index: 500;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+}
+#loading-overlay.show { display: flex; }
+#loading-text {
+  font-size: 12px;
+  color: var(--amber);
+  letter-spacing: 0.15em;
+}
+.loader-bar {
+  width: 200px;
+  height: 2px;
+  background: var(--border2);
+  overflow: hidden;
+}
+.loader-bar-fill {
+  height: 100%;
+  background: var(--amber);
+  animation: loader 1.4s ease-in-out infinite;
+  transform-origin: left;
+}
+@keyframes loader {
+  0%   { width: 0%; margin-left: 0%; }
+  50%  { width: 60%; margin-left: 20%; }
+  100% { width: 0%; margin-left: 100%; }
+}
+
+/* ---- TOOLTIP ---- */
+.tooltip-wrap { position: relative; cursor: help; }
+.tooltip-wrap::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  color: var(--text-dim);
+  font-size: 10px;
+  padding: 5px 8px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+  z-index: 50;
+}
+.tooltip-wrap:hover::after { opacity: 1; }
+
+/* ---- EMPTY STATE ---- */
+#empty-state {
+  padding: 80px 24px;
+  text-align: center;
+  color: var(--text-faint);
+}
+#empty-state .big { font-size: 32px; color: var(--border2); margin-bottom: 16px; }
+#empty-state p { font-size: 12px; letter-spacing: 0.08em; }
+
+/* ---- SCROLLBAR ---- */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border2); }
+::-webkit-scrollbar-thumb:hover { background: var(--amber-dim); }
+
+/* ---- RESPONSIVE ---- */
+@media (max-width: 720px) {
+  #header { flex-wrap: wrap; }
+  #search-form { flex-wrap: wrap; }
+  .fin-table th:nth-child(2), .fin-table td:nth-child(2) { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- LOADING OVERLAY -->
+<div id="loading-overlay">
+  <div id="loading-text">FETCHING EDGAR DATA</div>
+  <div class="loader-bar"><div class="loader-bar-fill"></div></div>
+</div>
+
+<!-- HEADER -->
+<header id="header">
+  <div id="logo">EDGAR <span>/ XBRL</span></div>
+
+  <div id="search-form">
+    <div class="input-wrap" style="position:relative">
+      <span class="input-label">TICKER</span>
+      <input type="text" id="ticker-input" placeholder="AAPL" maxlength="10" autocomplete="off" spellcheck="false">
+      <div id="suggestions" style="display:none"></div>
+    </div>
+
+    <div class="input-wrap">
+      <span class="input-label">FROM</span>
+      <input type="number" id="year-from" placeholder="2015" min="2005" max="2025" value="2015">
+    </div>
+
+    <div class="input-wrap">
+      <span class="input-label">TO</span>
+      <input type="number" id="year-to" placeholder="2024" min="2005" max="2025" value="2024">
+    </div>
+
+    <div id="period-toggle">
+      <button class="period-btn active" data-period="annual">Annual</button>
+      <button class="period-btn" data-period="quarterly">Quarterly</button>
+    </div>
+
+    <button id="search-btn">Load →</button>
+  </div>
+</header>
+
+<!-- STATUS BAR -->
+<div id="status-bar">
+  <span id="status-msg">Enter a US public company ticker to begin.</span>
+</div>
+
+<!-- COMPANY BANNER -->
+<div id="company-banner">
+  <div id="company-title"></div>
+  <div id="company-meta"></div>
+</div>
+
+<!-- TABS -->
+<div id="tabs-bar">
+  <button class="tab-btn active" data-tab="income">Income Stmt</button>
+  <button class="tab-btn" data-tab="balance">Balance Sheet</button>
+  <button class="tab-btn" data-tab="cashflow">Cash Flow</button>
+  <button class="tab-btn" data-tab="raw">Raw XBRL</button>
+  <button class="tab-btn" data-tab="analysis">AI Analysis</button>
+</div>
+
+<!-- MAIN -->
+<div id="main-content">
+  <!-- Empty state -->
+  <div id="empty-state">
+    <div class="big">◈</div>
+    <p>SEC EDGAR · XBRL Financial Data · 2005–Present</p>
+    <p style="margin-top:8px;font-size:11px;color:#3a4a3d">No third-party providers. No API keys. Direct from source.</p>
+  </div>
+
+  <!-- Income Statement -->
+  <div class="tab-pane" id="tab-income">
+    <div id="income-content"></div>
+  </div>
+
+  <!-- Balance Sheet -->
+  <div class="tab-pane" id="tab-balance">
+    <div id="balance-content"></div>
+  </div>
+
+  <!-- Cash Flow -->
+  <div class="tab-pane" id="tab-cashflow">
+    <div id="cashflow-content"></div>
+  </div>
+
+  <!-- Raw XBRL -->
+  <div class="tab-pane" id="tab-raw">
+    <div id="raw-controls">
+      <input type="text" id="raw-search" placeholder="Search concept or label...">
+      <select id="raw-filter">
+        <option value="">All units</option>
+        <option value="USD">USD</option>
+        <option value="shares">shares</option>
+        <option value="pure">pure / ratio</option>
+      </select>
+      <span id="raw-count"></span>
+    </div>
+    <div id="raw-table-wrap">
+      <table id="raw-table">
+        <thead>
+          <tr>
+            <th data-sort="concept">Concept Tag ↕</th>
+            <th data-sort="label">Label ↕</th>
+            <th>Unit</th>
+            <th data-sort="count">Filings ↕</th>
+            <th>Recent Values (newest first)</th>
+          </tr>
+        </thead>
+        <tbody id="raw-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- AI Analysis -->
+  <div class="tab-pane" id="tab-analysis">
+    <div id="analysis-pane">
+      <button id="analysis-trigger">
+        <span class="idle">◈ Generate AI Analysis</span>
+        <span class="spin">◌</span>
+        <span class="loading-label" style="display:none">Analyzing...</span>
+      </button>
+      <div id="analysis-output"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+//  EDGAR XBRL FINANCIAL EXPLORER
+//  All SEC data via /api/sec-proxy serverless function
+// ============================================================
+
+const API_BASE = '/api/sec-proxy?url=';
+const CLAUDE_API = '/api/claude-analysis';
+
+// ---- STATE ----
+let state = {
+  cik: null,
+  ticker: null,
+  companyName: null,
+  facts: null,
+  period: 'annual',       // 'annual' | 'quarterly'
+  yearFrom: 2015,
+  yearTo: 2024,
+  activeTab: 'income',
+  rawData: [],
+  rawSort: { col: 'count', dir: -1 },
+};
+
+// ============================================================
+//  XBRL TEMPLATE — Income Statement, Balance Sheet, Cash Flow
+//  Each item: { label, concepts: [...], isTotal, isSub }
+// ============================================================
+const TEMPLATES = {
+
+  income: {
+    title: 'Income Statement',
+    sections: [
+      {
+        title: 'Revenue',
+        rows: [
+          { label: 'Revenue / Net Sales', concepts: ['Revenues','RevenueFromContractWithCustomerExcludingAssessedTax','RevenueFromContractWithCustomerIncludingAssessedTax','SalesRevenueNet','SalesRevenueGoodsNet','SalesRevenueServicesNet','RevenuesNetOfInterestExpense'], isTotal: true },
+          { label: 'Cost of Revenue', concepts: ['CostOfRevenue','CostOfGoodsAndServicesSold','CostOfGoodsSold','CostOfServices'], isSub: true },
+          { label: 'Gross Profit', concepts: ['GrossProfit'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Operating Expenses',
+        rows: [
+          { label: 'Research & Development', concepts: ['ResearchAndDevelopmentExpense','ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost'], isSub: true },
+          { label: 'Selling, General & Administrative', concepts: ['SellingGeneralAndAdministrativeExpense','GeneralAndAdministrativeExpense'], isSub: true },
+          { label: 'Selling & Marketing', concepts: ['SellingAndMarketingExpense'], isSub: true },
+          { label: 'Depreciation & Amortization', concepts: ['DepreciationAndAmortization','DepreciationDepletionAndAmortization'], isSub: true },
+          { label: 'Restructuring Charges', concepts: ['RestructuringCharges','RestructuringCostsAndAssetImpairmentCharges'], isSub: true },
+          { label: 'Total Operating Expenses', concepts: ['OperatingExpenses','CostsAndExpenses'], isTotal: true },
+          { label: 'Operating Income (EBIT)', concepts: ['OperatingIncomeLoss'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Below Operating Line',
+        rows: [
+          { label: 'Interest Expense', concepts: ['InterestExpense','InterestExpenseDebt'], isSub: true },
+          { label: 'Interest & Other Income', concepts: ['NonoperatingIncomeExpense','OtherNonoperatingIncomeExpense','InvestmentIncomeInterest'], isSub: true },
+          { label: 'Income Before Tax', concepts: ['IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest','IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'], isTotal: true },
+          { label: 'Income Tax Expense', concepts: ['IncomeTaxExpenseBenefit'], isSub: true },
+          { label: 'Net Income (Loss)', concepts: ['NetIncomeLoss','ProfitLoss','NetIncomeLossAvailableToCommonStockholdersBasic'], isTotal: true },
+          { label: 'Net Income Attr. to Non-controlling Interest', concepts: ['NetIncomeLossAttributableToNoncontrollingInterest'], isSub: true },
+          { label: 'Net Income Attr. to Common Shareholders', concepts: ['NetIncomeLossAvailableToCommonStockholdersBasic','NetIncomeLoss'], isSub: true },
+        ]
+      },
+      {
+        title: 'Per Share & Shares',
+        rows: [
+          { label: 'EPS — Basic', concepts: ['EarningsPerShareBasic'], isSub: true, unit: 'USD/shares' },
+          { label: 'EPS — Diluted', concepts: ['EarningsPerShareDiluted'], isSub: true, unit: 'USD/shares' },
+          { label: 'Shares Outstanding — Basic (M)', concepts: ['CommonStockSharesOutstanding','WeightedAverageNumberOfSharesOutstandingBasic'], isSub: true, unit: 'shares', scale: 1e6 },
+          { label: 'Shares Outstanding — Diluted (M)', concepts: ['WeightedAverageNumberOfDilutedSharesOutstanding'], isSub: true, unit: 'shares', scale: 1e6 },
+        ]
+      }
+    ]
+  },
+
+  balance: {
+    title: 'Balance Sheet',
+    sections: [
+      {
+        title: 'Current Assets',
+        rows: [
+          { label: 'Cash & Cash Equivalents', concepts: ['CashAndCashEquivalentsAtCarryingValue','Cash'], isSub: true },
+          { label: 'Short-term Investments', concepts: ['ShortTermInvestments','AvailableForSaleSecuritiesCurrent'], isSub: true },
+          { label: 'Accounts Receivable, Net', concepts: ['AccountsReceivableNetCurrent','ReceivablesNetCurrent'], isSub: true },
+          { label: 'Inventories', concepts: ['InventoryNet','InventoryGross'], isSub: true },
+          { label: 'Prepaid & Other Current Assets', concepts: ['PrepaidExpenseAndOtherAssetsCurrent','OtherAssetsCurrent'], isSub: true },
+          { label: 'Total Current Assets', concepts: ['AssetsCurrent'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Non-Current Assets',
+        rows: [
+          { label: 'Property, Plant & Equipment, Net', concepts: ['PropertyPlantAndEquipmentNet'], isSub: true },
+          { label: 'Goodwill', concepts: ['Goodwill'], isSub: true },
+          { label: 'Intangible Assets, Net', concepts: ['IntangibleAssetsNetExcludingGoodwill','FiniteLivedIntangibleAssetsNet'], isSub: true },
+          { label: 'Long-term Investments', concepts: ['LongTermInvestments','AvailableForSaleSecuritiesNoncurrent'], isSub: true },
+          { label: 'Operating Lease Right-of-Use Assets', concepts: ['OperatingLeaseRightOfUseAsset'], isSub: true },
+          { label: 'Other Non-Current Assets', concepts: ['OtherAssetsNoncurrent'], isSub: true },
+          { label: 'Total Non-Current Assets', concepts: ['AssetsNoncurrent'], isTotal: true },
+          { label: 'TOTAL ASSETS', concepts: ['Assets'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Current Liabilities',
+        rows: [
+          { label: 'Accounts Payable', concepts: ['AccountsPayableCurrent'], isSub: true },
+          { label: 'Short-term Debt', concepts: ['ShortTermBorrowings','LongTermDebtCurrent','DebtCurrent'], isSub: true },
+          { label: 'Accrued Liabilities', concepts: ['AccruedLiabilitiesCurrent','EmployeeRelatedLiabilitiesCurrent'], isSub: true },
+          { label: 'Deferred Revenue, Current', concepts: ['DeferredRevenueCurrent','ContractWithCustomerLiabilityCurrent'], isSub: true },
+          { label: 'Other Current Liabilities', concepts: ['OtherLiabilitiesCurrent'], isSub: true },
+          { label: 'Total Current Liabilities', concepts: ['LiabilitiesCurrent'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Non-Current Liabilities & Equity',
+        rows: [
+          { label: 'Long-term Debt', concepts: ['LongTermDebtNoncurrent','LongTermDebt','LongTermNotesPayable'], isSub: true },
+          { label: 'Operating Lease Liabilities, LT', concepts: ['OperatingLeaseLiabilityNoncurrent'], isSub: true },
+          { label: 'Deferred Tax Liabilities', concepts: ['DeferredIncomeTaxLiabilitiesNet','DeferredTaxLiabilitiesNoncurrent'], isSub: true },
+          { label: 'Other Non-Current Liabilities', concepts: ['OtherLiabilitiesNoncurrent'], isSub: true },
+          { label: 'Total Non-Current Liabilities', concepts: ['LiabilitiesNoncurrent'], isTotal: true },
+          { label: 'TOTAL LIABILITIES', concepts: ['Liabilities'], isTotal: true },
+          { label: 'Common Stock + APIC', concepts: ['AdditionalPaidInCapital','AdditionalPaidInCapitalCommonStock'], isSub: true },
+          { label: 'Retained Earnings (Deficit)', concepts: ['RetainedEarningsAccumulatedDeficit'], isSub: true },
+          { label: 'Accumulated Other Comprehensive Income', concepts: ['AccumulatedOtherComprehensiveIncomeLossNetOfTax'], isSub: true },
+          { label: 'Treasury Stock', concepts: ['TreasuryStockValue','TreasuryStockCommonValue'], isSub: true },
+          { label: "Total Stockholders' Equity", concepts: ['StockholdersEquity','StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'], isTotal: true },
+          { label: "TOTAL LIABILITIES & EQUITY", concepts: ['LiabilitiesAndStockholdersEquity'], isTotal: true },
+        ]
+      }
+    ]
+  },
+
+  cashflow: {
+    title: 'Cash Flow Statement',
+    sections: [
+      {
+        title: 'Operating Activities',
+        rows: [
+          { label: 'Net Income', concepts: ['NetIncomeLoss','ProfitLoss'], isSub: true },
+          { label: 'Depreciation & Amortization', concepts: ['DepreciationDepletionAndAmortization','DepreciationAndAmortization'], isSub: true },
+          { label: 'Stock-based Compensation', concepts: ['ShareBasedCompensation','AllocatedShareBasedCompensationExpense'], isSub: true },
+          { label: 'Deferred Income Tax', concepts: ['DeferredIncomeTaxExpenseBenefit'], isSub: true },
+          { label: 'Change in Accounts Receivable', concepts: ['IncreaseDecreaseInAccountsReceivable','IncreaseDecreaseInReceivables'], isSub: true },
+          { label: 'Change in Inventories', concepts: ['IncreaseDecreaseInInventories'], isSub: true },
+          { label: 'Change in Accounts Payable', concepts: ['IncreaseDecreaseInAccountsPayable'], isSub: true },
+          { label: 'Other Operating Activities', concepts: ['OtherOperatingActivitiesCashFlowStatement','IncreaseDecreaseInOtherOperatingLiabilities'], isSub: true },
+          { label: 'Net Cash — Operating', concepts: ['NetCashProvidedByUsedInOperatingActivities'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Investing Activities',
+        rows: [
+          { label: 'Capital Expenditures', concepts: ['PaymentsToAcquirePropertyPlantAndEquipment','CapitalExpendituresIncurredButNotYetPaid'], isSub: true },
+          { label: 'Acquisitions, Net of Cash', concepts: ['PaymentsToAcquireBusinessesNetOfCashAcquired','PaymentsToAcquireBusinessesGross'], isSub: true },
+          { label: 'Purchases of Investments', concepts: ['PaymentsToAcquireAvailableForSaleSecurities','PaymentsToAcquireInvestments','PaymentsToAcquireAvailableForSaleSecuritiesDebt'], isSub: true },
+          { label: 'Sales / Maturities of Investments', concepts: ['ProceedsFromSaleOfAvailableForSaleSecurities','ProceedsFromMaturitiesPrepaymentsAndCallsOfAvailableForSaleSecurities','ProceedsFromSaleMaturityAndCollectionsOfInvestments'], isSub: true },
+          { label: 'Other Investing Activities', concepts: ['PaymentsForProceedsFromOtherInvestingActivities','OtherPaymentsToAcquireBusinesses'], isSub: true },
+          { label: 'Net Cash — Investing', concepts: ['NetCashProvidedByUsedInInvestingActivities'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Financing Activities',
+        rows: [
+          { label: 'Proceeds from Debt', concepts: ['ProceedsFromIssuanceOfLongTermDebt','ProceedsFromIssuanceOfDebt'], isSub: true },
+          { label: 'Repayment of Debt', concepts: ['RepaymentsOfLongTermDebt','RepaymentsOfDebt'], isSub: true },
+          { label: 'Common Stock Repurchased', concepts: ['PaymentsForRepurchaseOfCommonStock'], isSub: true },
+          { label: 'Dividends Paid', concepts: ['PaymentsOfDividends','PaymentsOfDividendsCommonStock'], isSub: true },
+          { label: 'Proceeds from Stock Options / ESPP', concepts: ['ProceedsFromIssuanceOfSharesUnderIncentiveAndShareBasedCompensationPlansIncludingStockOptions','ProceedsFromStockOptionsExercised'], isSub: true },
+          { label: 'Other Financing Activities', concepts: ['ProceedsFromPaymentsForOtherFinancingActivities','PaymentsOfFinancingCosts'], isSub: true },
+          { label: 'Net Cash — Financing', concepts: ['NetCashProvidedByUsedInFinancingActivities'], isTotal: true },
+        ]
+      },
+      {
+        title: 'Summary',
+        rows: [
+          { label: 'Net Change in Cash', concepts: ['CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsPeriodIncreaseDecreaseIncludingExchangeRateEffect','CashAndCashEquivalentsPeriodIncreaseDecrease'], isTotal: true },
+          { label: 'Free Cash Flow (Calc.)', concepts: ['__FCF__'], isTotal: true, computed: true },
+        ]
+      }
+    ]
+  }
+};
+
+// ============================================================
+//  UTILITIES
+// ============================================================
+function fmt(val, unit, scale) {
+  if (val === null || val === undefined || isNaN(val)) return null;
+  if (unit === 'USD/shares') return val.toFixed(2);
+  if (unit === 'shares' && scale) return (val / scale).toFixed(1);
+  // USD billions
+  const abs = Math.abs(val);
+  if (abs >= 1e12) return (val / 1e12).toFixed(2) + 'T';
+  if (abs >= 1e9)  return (val / 1e9).toFixed(2) + 'B';
+  if (abs >= 1e6)  return (val / 1e6).toFixed(1) + 'M';
+  if (abs >= 1e3)  return (val / 1e3).toFixed(0) + 'K';
+  return val.toFixed(0);
+}
+
+function fmtDisplay(val, row) {
+  const v = fmt(val, row.unit, row.scale);
+  if (!v) return '<span class="val-na">—</span>';
+  const cls = val < 0 ? 'val-neg' : 'val-pos';
+  return `<span class="${cls}">${v}</span>`;
+}
+
+function setStatus(msg, type='') {
+  const el = document.getElementById('status-msg');
+  el.textContent = msg;
+  el.className = type ? `status-${type}` : '';
+}
+
+function showLoading(show, text='FETCHING EDGAR DATA') {
+  const el = document.getElementById('loading-overlay');
+  document.getElementById('loading-text').textContent = text;
+  el.classList.toggle('show', show);
+}
+
+// ============================================================
+//  TICKER AUTOCOMPLETE
+// ============================================================
+let tickerMap = {}; // CIK → {ticker, title}
+let tickerLookup = {}; // ticker → CIK
+let tickerListLoaded = false;
+
+async function loadTickerList() {
+  if (tickerListLoaded) return;
+  try {
+    const url = 'https://www.sec.gov/files/company_tickers.json';
+    const data = await secFetch(url);
+    tickerMap = {};
+    tickerLookup = {};
+    for (const [, v] of Object.entries(data)) {
+      const cik = String(v.cik_str).padStart(10, '0');
+      tickerMap[cik] = { ticker: v.ticker, title: v.title };
+      tickerLookup[v.ticker.toUpperCase()] = cik;
+    }
+    tickerListLoaded = true;
+  } catch(e) {
+    console.warn('Could not load ticker list:', e);
+  }
+}
+
+async function secFetch(url) {
+  const proxied = API_BASE + encodeURIComponent(url);
+  const r = await fetch(proxied);
+  if (!r.ok) throw new Error(`HTTP ${r.status} for ${url}`);
+  return r.json();
+}
+
+// ---- Autocomplete ----
+const tickerInput = document.getElementById('ticker-input');
+const suggestionsEl = document.getElementById('suggestions');
+
+tickerInput.addEventListener('input', async () => {
+  const q = tickerInput.value.toUpperCase().trim();
+  if (q.length < 1) { suggestionsEl.style.display = 'none'; return; }
+  if (!tickerListLoaded) await loadTickerList();
+  const matches = Object.values(tickerMap)
+    .filter(v => v.ticker.startsWith(q) || v.title.toUpperCase().includes(q))
+    .slice(0, 8);
+  if (!matches.length) { suggestionsEl.style.display = 'none'; return; }
+  suggestionsEl.innerHTML = matches.map(v =>
+    `<div class="suggestion-item" data-ticker="${v.ticker}">
+      <span class="sug-ticker">${v.ticker}</span>
+      <span class="sug-name">${v.title}</span>
+    </div>`
+  ).join('');
+  suggestionsEl.style.display = 'block';
+});
+
+suggestionsEl.addEventListener('click', e => {
+  const item = e.target.closest('.suggestion-item');
+  if (!item) return;
+  tickerInput.value = item.dataset.ticker;
+  suggestionsEl.style.display = 'none';
+});
+
+document.addEventListener('click', e => {
+  if (!e.target.closest('#ticker-input') && !e.target.closest('#suggestions')) {
+    suggestionsEl.style.display = 'none';
+  }
+});
+
+tickerInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { suggestionsEl.style.display = 'none'; loadData(); }
+});
+
+// ---- Period toggle ----
+document.querySelectorAll('.period-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.period-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.period = btn.dataset.period;
+    if (state.facts) renderAll();
+  });
+});
+
+// ---- Search button ----
+document.getElementById('search-btn').addEventListener('click', loadData);
+
+// ---- Tabs ----
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
+    state.activeTab = btn.dataset.tab;
+  });
+});
+
+// ============================================================
+//  EXTRACT VALUES FROM XBRL FACTS
+// ============================================================
+function extractValues(facts, concepts, yearFrom, yearTo, period) {
+  const usd = facts?.facts?.['us-gaap'] || {};
+  const dei = facts?.facts?.['dei'] || {};
+  const all = { ...usd, ...dei };
+
+  // Try each concept in priority order
+  for (const concept of concepts) {
+    const entry = all[concept];
+    if (!entry) continue;
+
+    const units = entry.units;
+    const unitKey = Object.keys(units || {})[0];
+    if (!unitKey) continue;
+
+    const dataPoints = units[unitKey] || [];
+
+    // Filter by period type and year range
+    const filtered = dataPoints.filter(dp => {
+      if (!dp.end) return false;
+      const year = parseInt(dp.end.substring(0, 4));
+      if (year < yearFrom || year > yearTo) return false;
+
+      if (period === 'annual') {
+        // 10-K filings: form is '10-K' or '10-K405', duration ~330-400 days
+        if (dp.form && !dp.form.includes('10-K')) return false;
+        // Also check it's a full year (not a stub period)
+        if (dp.start) {
+          const start = new Date(dp.start);
+          const end = new Date(dp.end);
+          const days = (end - start) / 86400000;
+          if (days < 300 || days > 400) return false;
+        }
+      } else {
+        // 10-Q: form includes '10-Q', duration ~80-100 days
+        if (dp.form && !dp.form.includes('10-Q')) return false;
+        if (dp.start) {
+          const start = new Date(dp.start);
+          const end = new Date(dp.end);
+          const days = (end - start) / 86400000;
+          if (days < 60 || days > 110) return false;
+        }
+      }
+      return true;
+    });
+
+    if (!filtered.length) continue;
+
+    // De-duplicate: if multiple entries for same end date, take the latest accn
+    const byEnd = {};
+    for (const dp of filtered) {
+      const key = dp.end;
+      if (!byEnd[key] || dp.accn > byEnd[key].accn) byEnd[key] = dp;
+    }
+
+    // Sort by end date
+    const sorted = Object.values(byEnd).sort((a, b) => a.end.localeCompare(b.end));
+    return { values: sorted, concept, unitKey };
+  }
+  return null;
+}
+
+// Get period labels (years for annual, YYYYQ# for quarterly)
+function getPeriodLabels(result) {
+  if (!result) return [];
+  return result.values.map(dp => {
+    if (state.period === 'annual') return dp.end.substring(0, 4);
+    const d = new Date(dp.end);
+    const q = Math.ceil((d.getMonth() + 1) / 3);
+    return `${d.getFullYear()}Q${q}`;
+  });
+}
+
+// ============================================================
+//  COMPUTE FCF
+// ============================================================
+function computeFCF(facts, yearFrom, yearTo, period) {
+  const cfoResult = extractValues(facts, TEMPLATES.cashflow.sections[0].rows[8].concepts, yearFrom, yearTo, period);
+  const capexResult = extractValues(facts, TEMPLATES.cashflow.sections[1].rows[0].concepts, yearFrom, yearTo, period);
+  if (!cfoResult || !capexResult) return null;
+
+  // Align by end date
+  const cfoMap = {};
+  cfoResult.values.forEach(dp => { cfoMap[dp.end] = dp.val; });
+  const capexMap = {};
+  capexResult.values.forEach(dp => { capexMap[dp.end] = dp.val; });
+
+  const keys = [...new Set([...Object.keys(cfoMap), ...Object.keys(capexMap)])].sort();
+  const values = keys.map(k => {
+    const cfo = cfoMap[k], capex = capexMap[k];
+    if (cfo === undefined || capex === undefined) return null;
+    // CapEx is typically negative in cash flow; FCF = CFO + capex (since capex is already negative)
+    return cfo + capex;
+  }).filter(v => v !== null);
+
+  return {
+    values: keys
+      .filter(k => cfoMap[k] !== undefined && capexMap[k] !== undefined)
+      .map(k => ({ end: k, val: cfoMap[k] + capexMap[k], accn: '' })),
+    concept: '__FCF__ (CFO + CapEx)',
+    unitKey: 'USD'
+  };
+}
+
+// ============================================================
+//  BUILD COLUMN HEADERS from union of all period labels
+// ============================================================
+function buildColumnHeaders(templateKey, facts, yearFrom, yearTo, period) {
+  const labelSet = new Set();
+  const template = TEMPLATES[templateKey];
+  for (const section of template.sections) {
+    for (const row of section.rows) {
+      if (row.computed) continue;
+      const result = extractValues(facts, row.concepts, yearFrom, yearTo, period);
+      if (result) getPeriodLabels(result).forEach(l => labelSet.add(l));
+    }
+  }
+  return [...labelSet].sort();
+}
+
+// ============================================================
+//  RENDER FINANCIAL TABLE
+// ============================================================
+function renderFinTable(templateKey, containerId) {
+  const { facts, yearFrom, yearTo, period } = state;
+  const template = TEMPLATES[templateKey];
+  const cols = buildColumnHeaders(templateKey, facts, yearFrom, yearTo, period);
+
+  if (!cols.length) {
+    document.getElementById(containerId).innerHTML =
+      '<p style="padding:24px;color:var(--text-dim);font-size:12px">No data found for this period.</p>';
+    return;
+  }
+
+  // Get all row data upfront to compute sparkbar scale
+  const sectionData = template.sections.map(section => {
+    return {
+      ...section,
+      rowData: section.rows.map(row => {
+        if (row.computed && row.label === 'Free Cash Flow (Calc.)') {
+          return { row, result: computeFCF(facts, yearFrom, yearTo, period) };
+        }
+        return { row, result: extractValues(facts, row.concepts, yearFrom, yearTo, period) };
+      })
+    };
+  });
+
+  let html = '';
+
+  for (const section of sectionData) {
+    html += `
+    <div class="fin-section">
+      <div class="section-header" onclick="toggleSection(this)">
+        <span class="section-toggle">▼</span>
+        <span class="section-title">${section.title}</span>
+        <span class="section-subtitle">${cols.length} period${cols.length !== 1 ? 's' : ''}</span>
+      </div>
+      <div class="section-body">
+        <div class="fin-table-wrap">
+          <table class="fin-table">
+            <thead>
+              <tr>
+                <th>Line Item</th>
+                <th>XBRL Concept</th>
+                ${cols.map(c => `<th>${c}</th>`).join('')}
+              </tr>
+            </thead>
+            <tbody>`;
+
+    for (const { row, result } of section.rowData) {
+      const rowClass = row.isTotal ? 'row-total' : row.isSub ? 'row-sub' : '';
+
+      // Build value map by period label
+      const valMap = {};
+      if (result) {
+        result.values.forEach(dp => {
+          const lbl = state.period === 'annual'
+            ? dp.end.substring(0, 4)
+            : (() => { const d = new Date(dp.end); return `${d.getFullYear()}Q${Math.ceil((d.getMonth()+1)/3)}`; })();
+          valMap[lbl] = dp.val;
+        });
+      }
+
+      const conceptTag = result
+        ? `<span class="tooltip-wrap" data-tip="${result.concept}">${result.concept.substring(0,28)}${result.concept.length > 28 ? '…' : ''}</span>`
+        : '<span style="color:var(--text-faint)">—</span>';
+
+      html += `<tr class="${rowClass}">
+        <td>${row.label}</td>
+        <td>${conceptTag}</td>`;
+
+      // Compute sparkbar scale from present values
+      const vals = cols.map(c => valMap[c]).filter(v => v !== undefined && v !== null);
+      const maxAbs = vals.length ? Math.max(...vals.map(Math.abs)) : 1;
+
+      for (const col of cols) {
+        const v = valMap[col];
+        if (v === undefined || v === null) {
+          html += '<td><span class="val-na">—</span></td>';
+        } else {
+          const displayed = fmtDisplay(v, row);
+          const pct = maxAbs > 0 ? Math.min(100, Math.abs(v) / maxAbs * 100) : 0;
+          const neg = v < 0;
+          html += `<td>
+            <div class="cell-bar">
+              ${displayed}
+              <span class="bar-track"><span class="bar-fill${neg?' neg':''}" style="width:${pct}%"></span></span>
+            </div>
+          </td>`;
+        }
+      }
+      html += '</tr>';
+
+      // Remainder row: check if isTotal row and if sub-items sum correctly
+      if (row.isTotal && result) {
+        const subRows = section.rowData.filter(rd => rd.row.isSub);
+        // Only check if we have at least 2 sub rows
+        if (subRows.length >= 2) {
+          const firstSubWithData = subRows.find(rd => rd.result);
+          if (firstSubWithData) {
+            let hasRemainder = false;
+            const remainderMap = {};
+            for (const col of cols) {
+              const total = valMap[col];
+              if (total === undefined || total === null) continue;
+              const subSum = subRows.reduce((acc, rd) => {
+                if (!rd.result) return acc;
+                const sv = {};
+                rd.result.values.forEach(dp => {
+                  const lbl = state.period === 'annual'
+                    ? dp.end.substring(0, 4)
+                    : (() => { const d = new Date(dp.end); return `${d.getFullYear()}Q${Math.ceil((d.getMonth()+1)/3)}`; })();
+                  sv[lbl] = dp.val;
+                });
+                return acc + (sv[col] || 0);
+              }, 0);
+              const diff = total - subSum;
+              if (Math.abs(diff) > 1 && Math.abs(diff / total) > 0.01) {
+                hasRemainder = true;
+                remainderMap[col] = diff;
+              }
+            }
+            if (hasRemainder) {
+              html += `<tr class="row-remainder">
+                <td>⚑ Unallocated Remainder</td>
+                <td><span style="color:var(--text-faint);font-size:9px">sub-items don't sum to total</span></td>`;
+              for (const col of cols) {
+                const v = remainderMap[col];
+                html += v !== undefined ? `<td>${fmtDisplay(v, row)}</td>` : '<td><span class="val-na">—</span></td>';
+              }
+              html += '</tr>';
+            }
+          }
+        }
+      }
+    }
+
+    html += `</tbody></table></div></div></div>`;
+  }
+
+  document.getElementById(containerId).innerHTML = html;
+}
+
+function toggleSection(header) {
+  const toggle = header.querySelector('.section-toggle');
+  const body = header.nextElementSibling;
+  const collapsed = toggle.classList.toggle('collapsed');
+  body.style.display = collapsed ? 'none' : '';
+}
+
+// ============================================================
+//  RENDER RAW XBRL TAB
+// ============================================================
+function renderRawXbrl() {
+  const { facts, yearFrom, yearTo } = state;
+  const usd = facts?.facts?.['us-gaap'] || {};
+  const dei = facts?.facts?.['dei'] || {};
+  const all = { ...usd, ...dei };
+
+  state.rawData = Object.entries(all).map(([concept, entry]) => {
+    const label = entry.label || concept;
+    const units = entry.units || {};
+    const unitKey = Object.keys(units)[0] || '';
+    const dataPoints = units[unitKey] || [];
+    const filtered = dataPoints.filter(dp => {
+      if (!dp.end) return false;
+      const y = parseInt(dp.end.substring(0, 4));
+      return y >= yearFrom && y <= yearTo;
+    });
+    // Latest 5 distinct values
+    const byEnd = {};
+    filtered.forEach(dp => { if (!byEnd[dp.end] || dp.accn > byEnd[dp.end].accn) byEnd[dp.end] = dp; });
+    const sorted = Object.values(byEnd).sort((a, b) => b.end.localeCompare(a.end)).slice(0, 5);
+    return { concept, label, unitKey, count: filtered.length, recent: sorted };
+  }).filter(d => d.count > 0);
+
+  sortAndRenderRaw();
+
+  document.getElementById('raw-search').addEventListener('input', sortAndRenderRaw);
+  document.getElementById('raw-filter').addEventListener('change', sortAndRenderRaw);
+  document.querySelectorAll('#raw-table th[data-sort]').forEach(th => {
+    th.addEventListener('click', () => {
+      const col = th.dataset.sort;
+      if (state.rawSort.col === col) state.rawSort.dir *= -1;
+      else { state.rawSort.col = col; state.rawSort.dir = -1; }
+      sortAndRenderRaw();
+    });
+  });
+}
+
+function sortAndRenderRaw() {
+  const q = document.getElementById('raw-search').value.toLowerCase();
+  const unitFilter = document.getElementById('raw-filter').value;
+  const { col, dir } = state.rawSort;
+
+  let rows = state.rawData.filter(d => {
+    if (q && !d.concept.toLowerCase().includes(q) && !d.label.toLowerCase().includes(q)) return false;
+    if (unitFilter === 'USD' && d.unitKey !== 'USD') return false;
+    if (unitFilter === 'shares' && d.unitKey !== 'shares') return false;
+    if (unitFilter === 'pure' && d.unitKey !== 'pure') return false;
+    return true;
+  });
+
+  rows.sort((a, b) => {
+    let av = a[col], bv = b[col];
+    if (typeof av === 'string') av = av.toLowerCase();
+    if (typeof bv === 'string') bv = bv.toLowerCase();
+    return av < bv ? -dir : av > bv ? dir : 0;
+  });
+
+  document.getElementById('raw-count').textContent = `${rows.length.toLocaleString()} concepts`;
+
+  const tbody = document.getElementById('raw-tbody');
+  tbody.innerHTML = rows.slice(0, 500).map(d => {
+    const recentVals = d.recent.map(dp => {
+      const v = fmt(dp.val, d.unitKey === 'USD' ? undefined : d.unitKey);
+      return `<span style="color:var(--text-dim)">${dp.end.substring(0,7)}</span> ${v || dp.val}`;
+    }).join(' &nbsp;·&nbsp; ');
+
+    return `<tr>
+      <td class="raw-concept">${d.concept}</td>
+      <td class="raw-label">${d.label}</td>
+      <td class="raw-unit">${d.unitKey}</td>
+      <td style="text-align:center"><span class="raw-count-badge">${d.count}</span></td>
+      <td class="raw-vals">${recentVals}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ============================================================
+//  AI ANALYSIS
+// ============================================================
+function buildFinancialSummary() {
+  const { facts, yearFrom, yearTo, period, ticker, companyName } = state;
+
+  const keyConcepts = [
+    ['Revenue', ['Revenues','RevenueFromContractWithCustomerExcludingAssessedTax','SalesRevenueNet']],
+    ['GrossProfit', ['GrossProfit']],
+    ['OperatingIncome', ['OperatingIncomeLoss']],
+    ['NetIncome', ['NetIncomeLoss']],
+    ['TotalAssets', ['Assets']],
+    ['TotalDebt', ['LongTermDebtNoncurrent','LongTermDebt']],
+    ['CFO', ['NetCashProvidedByUsedInOperatingActivities']],
+    ['CapEx', ['PaymentsToAcquirePropertyPlantAndEquipment']],
+    ['EPS_Diluted', ['EarningsPerShareDiluted']],
+  ];
+
+  let lines = [`Company: ${companyName} (${ticker})`, `Period: ${yearFrom}–${yearTo} (${period})`,''];
+
+  for (const [name, concepts] of keyConcepts) {
+    const result = extractValues(facts, concepts, yearFrom, yearTo, period);
+    if (!result) continue;
+    const vals = result.values
+      .slice(-10)
+      .map(dp => `${dp.end.substring(0,7)}: ${fmt(dp.val, result.unitKey === 'USD/shares' ? 'USD/shares' : undefined)}`)
+      .join(', ');
+    lines.push(`${name}: ${vals}`);
+  }
+
+  return lines.join('\n');
+}
+
+document.getElementById('analysis-trigger').addEventListener('click', async () => {
+  const btn = document.getElementById('analysis-trigger');
+  const output = document.getElementById('analysis-output');
+
+  btn.disabled = true;
+  btn.classList.add('loading');
+  btn.querySelector('.loading-label').style.display = 'inline';
+  output.innerHTML = '';
+
+  try {
+    const summary = buildFinancialSummary();
+    const r = await fetch(CLAUDE_API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticker: state.ticker, companyName: state.companyName, financialSummary: summary })
+    });
+    const data = await r.json();
+    if (data.error) throw new Error(data.error);
+    output.innerHTML = markdownToHtml(data.analysis);
+  } catch(e) {
+    output.innerHTML = `<p style="color:var(--red)">Analysis failed: ${e.message}</p>
+    <p style="color:var(--text-dim);font-size:11px;margin-top:8px">Make sure ANTHROPIC_API_KEY is set in your Vercel environment.</p>`;
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('loading');
+    btn.querySelector('.loading-label').style.display = 'none';
+  }
+});
+
+function markdownToHtml(md) {
+  return md
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/### (.+)/g, '<h3>$1</h3>')
+    .replace(/## (.+)/g, '<h2>$1</h2>')
+    .replace(/\n\n/g, '</p><p>')
+    .replace(/\n/g, '<br>')
+    .replace(/^/, '<p>')
+    .replace(/$/, '</p>');
+}
+
+// ============================================================
+//  LOAD DATA MAIN
+// ============================================================
+async function loadData() {
+  const ticker = tickerInput.value.toUpperCase().trim();
+  if (!ticker) { setStatus('Please enter a ticker symbol.', 'err'); return; }
+
+  state.yearFrom = parseInt(document.getElementById('year-from').value) || 2015;
+  state.yearTo   = parseInt(document.getElementById('year-to').value)   || 2024;
+
+  if (state.yearFrom > state.yearTo) {
+    setStatus('Year From must be ≤ Year To.', 'err'); return;
+  }
+
+  showLoading(true, 'RESOLVING TICKER…');
+  document.getElementById('search-btn').disabled = true;
+  setStatus('Loading…', 'loading');
+
+  try {
+    // 1. Load ticker list and resolve CIK
+    await loadTickerList();
+    const cik = tickerLookup[ticker];
+    if (!cik) throw new Error(`Ticker "${ticker}" not found in SEC database.`);
+
+    const companyInfo = tickerMap[cik];
+
+    state.ticker = ticker;
+    state.cik = cik;
+    state.companyName = companyInfo.title;
+
+    showLoading(true, 'LOADING XBRL FACTS…');
+
+    // 2. Fetch company facts
+    const factsUrl = `https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`;
+    const facts = await secFetch(factsUrl);
+    state.facts = facts;
+
+    // 3. Render everything
+    renderAll();
+
+    // Show UI
+    document.getElementById('empty-state').style.display = 'none';
+    document.getElementById('company-banner').style.display = 'block';
+    document.getElementById('tabs-bar').style.display = 'flex';
+
+    document.getElementById('company-title').textContent = companyInfo.title;
+    document.getElementById('company-meta').innerHTML = `
+      <span><strong>Ticker</strong> ${ticker}</span>
+      <span><strong>CIK</strong> ${parseInt(cik)}</span>
+      <span><strong>Period</strong> ${state.yearFrom}–${state.yearTo}</span>
+      <span><strong>View</strong> ${state.period === 'annual' ? 'Annual (10-K)' : 'Quarterly (10-Q)'}</span>
+    `;
+
+    const conceptCount = Object.keys(facts?.facts?.['us-gaap'] || {}).length;
+    setStatus(`✓ Loaded ${companyInfo.title} · ${conceptCount.toLocaleString()} XBRL concepts · CIK ${parseInt(cik)}`, 'ok');
+
+  } catch(e) {
+    setStatus(`Error: ${e.message}`, 'err');
+    console.error(e);
+  } finally {
+    showLoading(false);
+    document.getElementById('search-btn').disabled = false;
+  }
+}
+
+function renderAll() {
+  renderFinTable('income', 'income-content');
+  renderFinTable('balance', 'balance-content');
+  renderFinTable('cashflow', 'cashflow-content');
+  renderRawXbrl();
+  // Reset analysis
+  document.getElementById('analysis-output').innerHTML = '';
+}
+</script>
+</body>
+</html>
